@@ -1,0 +1,5 @@
+# Keamanan & Lingkungan
+.env
+.env.local
+*.pem
+config.local.js
