@@ -509,7 +509,7 @@
     <!-- FIREBASE SDK v11 (MODULAR) -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
         import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
         const firebaseConfig = {
@@ -544,24 +544,27 @@
 
     <!-- LOGIKA UTAMA APLIKASI NEXUSKAS -->
     <script>
-        // INITIAL STATE
-        let appState = {
-            transactions: [],
-            sources: [
-                { id: 's1', name: 'Kas Tunai', balance: 0 },
-                { id: 's2', name: 'Bank BCA', balance: 0 }
-            ],
-            categories: [
-                { id: 'c1', name: 'Penjualan', type: 'income' },
-                { id: 'c2', name: 'Biaya Operasional', type: 'expense' }
-            ],
-            grandTotal: 0
-        };
+        function createInitialState() {
+            return {
+                transactions: [],
+                sources: [
+                    { id: 's1', name: 'Kas Tunai', balance: 0 },
+                    { id: 's2', name: 'Bank BCA', balance: 0 }
+                ],
+                categories: [
+                    { id: 'c1', name: 'Penjualan', type: 'income' },
+                    { id: 'c2', name: 'Biaya Operasional', type: 'expense' }
+                ],
+                grandTotal: 0,
+                totalIncome: 0,
+                totalExpense: 0
+            };
+        }
 
+        let appState = createInitialState();
         let currentUser = null;
         let activePrintFilterMode = 'single';
 
-        // UTILITY FUNCTIONS
         function formatRupiah(amount) {
             return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(amount || 0);
         }
@@ -569,6 +572,7 @@
         function formatDate(dateStr) {
             if (!dateStr) return '-';
             const d = new Date(dateStr);
+            if (Number.isNaN(d.getTime())) return String(dateStr);
             return d.toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' });
         }
 
@@ -578,15 +582,14 @@
             }
         }
 
-        // STATE PERSISTENCE (LOCAL & CLOUD)
         function loadLocalState() {
             try {
                 const saved = localStorage.getItem('nexus_kas_state');
                 if (saved) {
                     const parsed = JSON.parse(saved);
                     appState.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [];
-                    appState.sources = Array.isArray(parsed.sources) && parsed.sources.length > 0 ? parsed.sources : appState.sources;
-                    appState.categories = Array.isArray(parsed.categories) && parsed.categories.length > 0 ? parsed.categories : appState.categories;
+                    appState.sources = Array.isArray(parsed.sources) && parsed.sources.length > 0 ? parsed.sources : createInitialState().sources;
+                    appState.categories = Array.isArray(parsed.categories) && parsed.categories.length > 0 ? parsed.categories : createInitialState().categories;
                 }
             } catch (e) {
                 console.warn("Err loading local state", e);
@@ -594,7 +597,11 @@
         }
 
         async function saveState() {
-            localStorage.setItem('nexus_kas_state', JSON.stringify(appState));
+            try {
+                localStorage.setItem('nexus_kas_state', JSON.stringify(appState));
+            } catch (e) {
+                console.warn("Err saving local state", e);
+            }
 
             if (currentUser && window.firebaseDb) {
                 try {
@@ -617,9 +624,9 @@
                 if (snap.exists() && snap.data().appState) {
                     const cloudData = snap.data().appState;
                     appState.transactions = Array.isArray(cloudData.transactions) ? cloudData.transactions : [];
-                    appState.sources = Array.isArray(cloudData.sources) ? cloudData.sources : appState.sources;
-                    appState.categories = Array.isArray(cloudData.categories) ? cloudData.categories : appState.categories;
-                    saveState();
+                    appState.sources = Array.isArray(cloudData.sources) && cloudData.sources.length > 0 ? cloudData.sources : createInitialState().sources;
+                    appState.categories = Array.isArray(cloudData.categories) && cloudData.categories.length > 0 ? cloudData.categories : createInitialState().categories;
+                    await saveState();
                     renderApp();
                 }
             } catch (err) {
@@ -627,21 +634,19 @@
             }
         }
 
-        // RENDER UI ENGINE
-        function renderApp() {
-            calculateBalances();
-            renderDashboard();
-            renderTransactions();
-            renderSources();
-            renderCategories();
-            safeIcons();
+        function resetAppStateToInitial() {
+            appState = createInitialState();
+            try {
+                localStorage.removeItem('nexus_kas_state');
+            } catch (e) {}
+            switchTab('dashboard');
+            renderApp();
         }
 
         function calculateBalances() {
-            if (!Array.isArray(appState.sources)) appState.sources = [];
+            if (!Array.isArray(appState.sources)) appState.sources = createInitialState().sources;
             if (!Array.isArray(appState.transactions)) appState.transactions = [];
 
-            // Reset balances from base sources
             appState.sources.forEach(s => {
                 s.currentBalance = Number(s.balance) || 0;
             });
@@ -681,7 +686,6 @@
                 `).join('');
             }
 
-            // Render Transaksi Terbaru
             const recentEl = document.getElementById('recentTransactionsList');
             if (recentEl) {
                 if (appState.transactions.length === 0) {
@@ -750,7 +754,7 @@
                 <div class="glass-card p-3 rounded-xl flex items-center justify-between">
                     <div>
                         <h4 class="text-xs font-bold text-white">${s.name}</h4>
-                        <span class="text-[11px] text-slate-400">Saldo: ${formatRupiah(s.currentBalance || s.balance)}</span>
+                        <span class="text-[11px] text-slate-400">Saldo: ${formatRupiah(s.currentBalance ?? s.balance)}</span>
                     </div>
                     <button type="button" onclick="deleteSource(event, '${s.id}')" class="p-2 rounded-lg bg-slate-800 text-slate-400 hover:text-rose-400 hover:bg-slate-700 transition-colors">
                         <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -778,7 +782,15 @@
             `).join('');
         }
 
-        // NAVIGATION TABS
+        function renderApp() {
+            calculateBalances();
+            renderDashboard();
+            renderTransactions();
+            renderSources();
+            renderCategories();
+            safeIcons();
+        }
+
         function switchTab(tabName) {
             ['Dashboard', 'Transactions', 'Sources', 'Categories'].forEach(t => {
                 const el = document.getElementById('tab' + t);
@@ -801,7 +813,6 @@
             safeIcons();
         }
 
-        // MODAL HANDLERS
         function openModal(id) {
             const el = document.getElementById(id);
             if (el) el.classList.remove('hidden');
@@ -813,18 +824,6 @@
             if (el) el.classList.add('hidden');
         }
 
-        function openTxModal(type) {
-            const srcSelect = document.getElementById('txSource');
-            srcSelect.innerHTML = appState.sources.map(s => `<option value="${s.name}">${s.name}</option>`).join('');
-
-            const now = new Date();
-            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-            document.getElementById('txDate').value = now.toISOString().slice(0, 16);
-
-            setTxModalType(type || 'income');
-            openModal('modalTx');
-        }
-
         function setTxModalType(type) {
             const validType = type === 'expense' ? 'expense' : 'income';
             document.getElementById('txType').value = validType;
@@ -833,25 +832,36 @@
             const btnIncome = document.getElementById('btnTxTypeIncome');
             const btnExpense = document.getElementById('btnTxTypeExpense');
 
-            if (btnIncome && btnExpense) {
-                if (validType === 'income') {
-                    btnIncome.className = 'py-2 rounded-lg text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 transition-colors';
-                    btnExpense.className = 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition-colors';
-                } else {
-                    btnExpense.className = 'py-2 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 transition-colors';
-                    btnIncome.className = 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition-colors';
-                }
+            if (validType === 'income') {
+                btnIncome.className = 'py-2 rounded-lg text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 transition-colors';
+                btnExpense.className = 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition-colors';
+            } else {
+                btnExpense.className = 'py-2 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 transition-colors';
+                btnIncome.className = 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition-colors';
             }
 
             const catSelect = document.getElementById('txCategory');
             const filteredCats = appState.categories.filter(c => c.type === validType);
-            catSelect.innerHTML = filteredCats.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+            catSelect.innerHTML = filteredCats.length > 0
+                ? filteredCats.map(c => `<option value="${c.name}">${c.name}</option>`).join('')
+                : `<option value="${validType === 'income' ? 'Pemasukan Umum' : 'Pengeluaran Umum'}">${validType === 'income' ? 'Pemasukan Umum' : 'Pengeluaran Umum'}</option>`;
+        }
+
+        function openTxModal(type = 'income') {
+            const srcSelect = document.getElementById('txSource');
+            srcSelect.innerHTML = appState.sources.map(s => `<option value="${s.name}">${s.name}</option>`).join('');
+
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            document.getElementById('txDate').value = now.toISOString().slice(0, 16);
+
+            setTxModalType(type);
+            openModal('modalTx');
         }
 
         function openSourceModal() { openModal('modalSource'); }
         function openCategoryModal() { openModal('modalCategory'); }
 
-        // CRUD ACTIONS
         function saveTransaction(e) {
             e.preventDefault();
             const newTx = {
@@ -875,19 +885,16 @@
             e.preventDefault();
             const nameInput = document.getElementById('sourceName');
             const balInput = document.getElementById('sourceBalance');
-
             const name = nameInput.value.trim();
             const balance = Number(balInput.value) || 0;
-
             if (!name) return;
 
-            const newSource = {
+            appState.sources.push({
                 id: 's_' + Date.now(),
                 name: name,
                 balance: balance
-            };
+            });
 
-            appState.sources.push(newSource);
             saveState();
             renderApp();
             closeModal('modalSource');
@@ -898,30 +905,25 @@
             e.preventDefault();
             const nameInput = document.getElementById('catName');
             const typeInput = document.getElementById('catType');
-
             const name = nameInput.value.trim();
             const type = typeInput.value;
-
             if (!name) return;
 
-            const newCat = {
+            appState.categories.push({
                 id: 'c_' + Date.now(),
                 name: name,
                 type: type
-            };
+            });
 
-            appState.categories.push(newCat);
             saveState();
             renderApp();
             closeModal('modalCategory');
             document.getElementById('formCategory').reset();
         }
 
-        // CONFIRM DELETE DIALOG
         function showCustomConfirm(title, message, onConfirm) {
             document.getElementById('deleteConfirmTitle').innerText = title;
             document.getElementById('deleteConfirmMessage').innerText = message;
-            
             const btnExec = document.getElementById('btnExecuteDelete');
             btnExec.onclick = function() {
                 onConfirm();
@@ -944,11 +946,7 @@
                 if (e.preventDefault) e.preventDefault();
                 if (e.stopPropagation) e.stopPropagation();
             }
-            if (!Array.isArray(appState.sources)) appState.sources = [];
-            if (appState.sources.length <= 1) {
-                alert('Minimal harus ada 1 sumber kas!');
-                return;
-            }
+            if (!Array.isArray(appState.sources) || appState.sources.length <= 1) return;
             showCustomConfirm('Hapus Sumber Kas', 'Apakah Anda yakin ingin menghapus sumber kas ini?', () => {
                 appState.sources = appState.sources.filter(s => String(s.id) !== String(id));
                 saveState();
@@ -961,11 +959,7 @@
                 if (e.preventDefault) e.preventDefault();
                 if (e.stopPropagation) e.stopPropagation();
             }
-            if (!Array.isArray(appState.categories)) appState.categories = [];
-            if (appState.categories.length <= 1) {
-                alert('Minimal harus ada 1 kategori!');
-                return;
-            }
+            if (!Array.isArray(appState.categories) || appState.categories.length <= 1) return;
             showCustomConfirm('Hapus Kategori', 'Apakah Anda yakin ingin menghapus kategori ini?', () => {
                 appState.categories = appState.categories.filter(c => String(c.id) !== String(id));
                 saveState();
@@ -973,7 +967,6 @@
             });
         }
 
-        // PRINT ENGINE (SINGLE RECEIPT & PERIOD REKAP)
         function printSingleReceipt(e, id) {
             if (e) e.stopPropagation();
             const tx = appState.transactions.find(t => t.id === id);
@@ -1039,15 +1032,15 @@
 
             if (activePrintFilterMode === 'single') {
                 const dateVal = document.getElementById('printSingleDate').value;
-                if (!dateVal) return alert('Pilih tanggal rekap!');
-                filtered = appState.transactions.filter(t => t.date.startsWith(dateVal));
+                if (!dateVal) return;
+                filtered = appState.transactions.filter(t => String(t.date || '').startsWith(dateVal));
                 labelPeriod = `TANGGAL: ${dateVal}`;
             } else {
                 const start = document.getElementById('printStartDate').value;
                 const end = document.getElementById('printEndDate').value;
-                if (!start || !end) return alert('Lengkapi rentang tanggal!');
+                if (!start || !end) return;
                 filtered = appState.transactions.filter(t => {
-                    const d = t.date.split('T')[0];
+                    const d = String(t.date || '').split('T')[0];
                     return d >= start && d <= end;
                 });
                 labelPeriod = `PERIODE: ${start} s/d ${end}`;
@@ -1079,7 +1072,7 @@
                 <div style="border-top:1px dashed #000; margin:6px 0;"></div>
                 <div style="display:flex; justify-content:space-between;"><span>Total Pemasukan:</span><b style="color:green;">+${formatRupiah(totalInc)}</b></div>
                 <div style="display:flex; justify-content:space-between;"><span>Total Pengeluaran:</span><b style="color:red;">-${formatRupiah(totalExp)}</b></div>
-                <div style="display:flex; justify-content:space-between; font-weight:bold; margin-top:4px; border-top:1px solid #000; pt:2px;">
+                <div style="display:flex; justify-content:space-between; font-weight:bold; margin-top:4px; border-top:1px solid #000; padding-top:2px;">
                     <span>SURPLUS / NET:</span>
                     <span>${formatRupiah(totalInc - totalExp)}</span>
                 </div>
@@ -1101,7 +1094,6 @@
             printSec.classList.add('hidden');
         }
 
-        // BACKUP & RESTORE DATA
         function exportLocalJSON() {
             const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appState, null, 2));
             const dlAnchor = document.createElement('a');
@@ -1125,26 +1117,25 @@
                     const imported = JSON.parse(e.target.result);
                     if (imported && (imported.transactions || imported.sources)) {
                         appState.transactions = Array.isArray(imported.transactions) ? imported.transactions : [];
-                        appState.sources = Array.isArray(imported.sources) ? imported.sources : appState.sources;
-                        appState.categories = Array.isArray(imported.categories) ? imported.categories : appState.categories;
+                        appState.sources = Array.isArray(imported.sources) && imported.sources.length > 0 ? imported.sources : appState.sources;
+                        appState.categories = Array.isArray(imported.categories) && imported.categories.length > 0 ? imported.categories : appState.categories;
                         saveState();
                         renderApp();
-                        alert('Data cadangan berhasil diimpor!');
                     } else {
-                        alert('Format file JSON tidak valid!');
+                        console.warn('Format file JSON tidak valid!');
                     }
                 } catch (err) {
-                    alert('Gagal membaca file JSON!');
+                    console.warn('Gagal membaca file JSON!', err);
                 }
             };
             reader.readAsText(file);
         }
 
         function exportCSV() {
-            if (appState.transactions.length === 0) return alert('Belum ada transaksi untuk diekspor!');
+            if (appState.transactions.length === 0) return;
             let csv = 'ID,Tanggal,Tipe,Kategori,Sumber Kas,Jumlah,Catatan\n';
             appState.transactions.forEach(t => {
-                csv += `"${t.id}","${t.date}","${t.type}","${t.category}","${t.source}",${t.amount},"${t.notes || ''}"\n`;
+                csv += `"${t.id}","${t.date}","${t.type}","${t.category}","${t.source}",${t.amount},"${(t.notes || '').replace(/"/g, '""')}"\n`;
             });
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
             const link = document.createElement('a');
@@ -1155,7 +1146,6 @@
             link.remove();
         }
 
-        // AUTHENTICATION LOGIC (FIREBASE AUTH)
         function showAuthModal() {
             openModal('viewAuth');
         }
@@ -1179,7 +1169,7 @@
             const email = document.getElementById('authEmail').value;
             const password = document.getElementById('authPassword').value;
 
-            if (!window.firebaseAuth) return alert('Modul Firebase Auth sedang dimuat, coba 2 detik lagi!');
+            if (!window.firebaseAuth) return;
 
             try {
                 if (mode === 'login') {
@@ -1190,40 +1180,38 @@
                 closeModal('viewAuth');
                 document.getElementById('authForm').reset();
             } catch (err) {
-                let msg = err.message || 'Terjadi kesalahan';
-                if (err.code === 'auth/api-key-not-valid') {
-                    msg = 'Permintaan ditolak Firebase. Pastikan API key di Firebase Console statusnya aktif atau coba muat ulang halaman.';
-                } else if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
-                    msg = 'Email atau Kata Sandi salah!';
-                } else if (err.code === 'auth/email-already-in-use') {
-                    msg = 'Email ini sudah terdaftar. Silakan pilih tab Masuk.';
-                }
-                alert('Gagal Auth: ' + msg);
+                console.error('Gagal Auth:', err);
             }
         }
 
         async function handleGoogleLogin() {
             if (!window.firebaseAuth || !window.googleProvider) {
-                return alert('Modul Firebase Auth sedang dimuat, silakan coba beberapa detik lagi!');
+                return;
             }
             try {
                 await window.fbSignInWithPopup(window.firebaseAuth, window.googleProvider);
                 closeModal('viewAuth');
             } catch (err) {
-                let msg = err.message || 'Terjadi kesalahan';
-                if (err.code === 'auth/popup-closed-by-user') {
-                    return; // User menutup popup, abaikan
-                } else if (err.code === 'auth/api-key-not-valid') {
-                    msg = 'Fitur Google Auth memerlukan waktu 1-2 menit setelah penambahan domain di Firebase Console. Silakan refresh halaman dan coba lagi.';
-                }
-                alert('Gagal Login Google: ' + msg);
+                console.error('Gagal Login Google:', err);
             }
         }
 
         async function handleLogout() {
-            if (window.firebaseAuth && confirm('Keluar dari akun cloud?')) {
-                await window.fbSignOut(window.firebaseAuth);
-                location.reload();
+            try {
+                if (window.firebaseAuth) {
+                    await window.fbSignOut(window.firebaseAuth);
+                }
+            } catch (err) {
+                console.error('Gagal Logout:', err);
+            } finally {
+                currentUser = null;
+                const btnLogout = document.getElementById('btnLogout');
+                const btnLoginHeader = document.getElementById('btnLoginHeader');
+                const userEmailTag = document.getElementById('userEmailTag');
+                if (btnLogout) btnLogout.classList.add('hidden');
+                if (btnLoginHeader) btnLoginHeader.classList.remove('hidden');
+                if (userEmailTag) userEmailTag.innerText = 'Guest / Offline';
+                resetAppStateToInitial();
             }
         }
 
@@ -1250,7 +1238,6 @@
             }, 100);
         }
 
-        // APP INITIALIZATION
         window.onload = function() {
             loadLocalState();
             renderApp();
