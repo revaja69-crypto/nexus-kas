@@ -745,10 +745,9 @@
   <!-- FIREBASE SDK v11 (MODULAR) -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-    import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, GoogleAuthProvider, signOut, browserPopupRedirectResolver } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+    import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, onAuthStateChanged, GoogleAuthProvider, signOut, browserPopupRedirectResolver } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-    // Firebase Config dengan API Key valid
     const firebaseConfig = {
       apiKey: "AIzaSyA2SBeX4K7bMnqO-YkREuWeOmfTfTTvj70",
       authDomain: "nexuskas-8cbf5.firebaseapp.com",
@@ -772,25 +771,11 @@
       window.fbSignIn = signInWithEmailAndPassword;
       window.fbSignUp = createUserWithEmailAndPassword;
       window.fbSignInWithPopup = signInWithPopup;
-      window.fbSignInWithRedirect = signInWithRedirect;
-      window.fbGetRedirectResult = getRedirectResult;
       window.fbOnAuthStateChanged = onAuthStateChanged;
       window.fbSignOut = signOut;
       window.fbDoc = doc;
       window.fbGetDoc = getDoc;
       window.fbSetDoc = setDoc;
-
-      // Tangani hasil Redirect jika user dialihkan dari Google Login di mobile
-      getRedirectResult(auth).then((result) => {
-        if (result && result.user) {
-          console.log("Redirect sign-in successful:", result.user);
-        }
-      }).catch((err) => {
-        console.warn("Redirect Auth Result Warning:", err);
-        if (err && err.code && err.code !== 'auth/no-auth-event') {
-          showAuthAlert(err.message || "Gagal memproses hasil login Google.");
-        }
-      });
     } catch (e) {
       console.warn("Firebase Init Fallback Mode:", e);
     }
@@ -1951,28 +1936,18 @@
       const googleText = document.getElementById('googleAuthText');
       if (btnGoogle) btnGoogle.disabled = true;
 
-      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 768;
-
       try {
-        if (isMobile) {
-          if (googleText) googleText.innerText = "Mengalihkan ke Google...";
-          await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
-        } else {
-          if (googleText) googleText.innerText = "Menghubungkan ke Google...";
-          await window.fbSignInWithPopup(window.firebaseAuth, window.googleProvider, window.browserPopupRedirectResolver);
-          closeModal('viewAuth');
-        }
+        if (googleText) googleText.innerText = "Menghubungkan ke Google...";
+        await window.fbSignInWithPopup(window.firebaseAuth, window.googleProvider, window.browserPopupRedirectResolver);
+        closeModal('viewAuth');
       } catch (err) {
         console.error('Gagal Login Google:', err);
         if (err.code === 'auth/unauthorized-domain') {
           showAuthAlert("Domain ini (" + window.location.hostname + ") belum terdaftar di Firebase Console -> Authentication -> Authorized Domains!");
-        } else if (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request') {
-          if (!isMobile && window.fbSignInWithRedirect) {
-            if (googleText) googleText.innerText = "Mengalihkan ke Google...";
-            await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
-            return;
-          }
-          showAuthAlert("Pop-up diblokir browser. Coba lagi atau gunakan login Email & Kata Sandi.");
+        } else if (err.code === 'auth/popup-blocked') {
+          showAuthAlert("Pop-up diblokir browser. Izinkan pop-up untuk situs ini atau gunakan login Email & Kata Sandi.");
+        } else if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
+          showAuthAlert("Jendela login Google ditutup sebelum selesai.");
         } else {
           showAuthAlert(err.message || "Gagal login dengan Google.");
         }
