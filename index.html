@@ -787,6 +787,9 @@
         }
       }).catch((err) => {
         console.warn("Redirect Auth Result Warning:", err);
+        if (err && err.code && err.code !== 'auth/no-auth-event') {
+          showAuthAlert(err.message || "Gagal memproses hasil login Google.");
+        }
       });
     } catch (e) {
       console.warn("Firebase Init Fallback Mode:", e);
@@ -1948,7 +1951,7 @@
       const googleText = document.getElementById('googleAuthText');
       if (btnGoogle) btnGoogle.disabled = true;
 
-      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 768;
 
       try {
         if (isMobile) {
@@ -1956,22 +1959,20 @@
           await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
         } else {
           if (googleText) googleText.innerText = "Menghubungkan ke Google...";
-          try {
-            await window.fbSignInWithPopup(window.firebaseAuth, window.googleProvider, window.browserPopupRedirectResolver);
-            closeModal('viewAuth');
-          } catch (popupErr) {
-            console.warn("Popup gagal, beralih ke Redirect:", popupErr);
-            if (googleText) googleText.innerText = "Mengalihkan ke Google...";
-            await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
-          }
+          await window.fbSignInWithPopup(window.firebaseAuth, window.googleProvider, window.browserPopupRedirectResolver);
+          closeModal('viewAuth');
         }
       } catch (err) {
         console.error('Gagal Login Google:', err);
         if (err.code === 'auth/unauthorized-domain') {
           showAuthAlert("Domain ini (" + window.location.hostname + ") belum terdaftar di Firebase Console -> Authentication -> Authorized Domains!");
-        } else if (err.code === 'auth/invalid-action-code' || (err.message && err.message.includes('invalid'))) {
-          showAuthAlert("Aksi login invalid. Memproses pengalihan ulang...");
-          await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
+        } else if (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request') {
+          if (!isMobile && window.fbSignInWithRedirect) {
+            if (googleText) googleText.innerText = "Mengalihkan ke Google...";
+            await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
+            return;
+          }
+          showAuthAlert("Pop-up diblokir browser. Coba lagi atau gunakan login Email & Kata Sandi.");
         } else {
           showAuthAlert(err.message || "Gagal login dengan Google.");
         }
