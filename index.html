@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id" class="dark">
 <head>
@@ -15,7 +16,7 @@
           colors: {
             brand: {
               50: '#ecfeff',
-              100: '#cff border',
+              100: '#cffafe',
               500: '#06b6d4',
               600: '#0891b2',
               900: '#164e63',
@@ -748,7 +749,7 @@
     import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-    // Firebase Config dengan API Key valid (X)
+    // Firebase Config dengan API Key valid
     const firebaseConfig = {
       apiKey: "AIzaSyA2SBeX4K7bMnqO-YkREuWeOmfTfTTvj70",
       authDomain: "nexuskas-8cbf5.firebaseapp.com",
@@ -1928,7 +1929,6 @@
     async function handleGoogleLogin() {
       hideAuthAlert();
 
-      // Cek apakah dibuka via file:// lokal
       if (window.location.protocol === 'file:') {
         showAuthAlert("Google Login tidak dapat berjalan di protokol file:// (buka file langsung). Silakan jalankan via Web Server (http/https) atau Hosting!");
         return;
@@ -1942,30 +1942,21 @@
       const btnGoogle = document.getElementById('btnGoogleAuth');
       const googleText = document.getElementById('googleAuthText');
       if (btnGoogle) btnGoogle.disabled = true;
-      if (googleText) googleText.innerText = "Menghubungkan ke Google...";
+
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
       try {
-        // Coba Login via Popup terlebih dahulu
-        await window.fbSignInWithPopup(window.firebaseAuth, window.googleProvider);
-        closeModal('viewAuth');
+        if (isMobile) {
+          if (googleText) googleText.innerText = "Mengalihkan ke Google...";
+          await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
+        } else {
+          if (googleText) googleText.innerText = "Menghubungkan ke Google...";
+          await window.fbSignInWithPopup(window.firebaseAuth, window.googleProvider);
+          closeModal('viewAuth');
+        }
       } catch (err) {
-        console.error('Gagal Login Google Popup:', err);
-        
-        // Fallback untuk Mobile Popup Blocked / Closed
-        if (
-          err.code === 'auth/popup-blocked' || 
-          err.code === 'auth/popup-closed-by-user' ||
-          err.code === 'auth/cancelled-popup-request'
-        ) {
-          showAuthAlert("Popup terblokir/ditutup. Membuka halaman login Google...", false);
-          setTimeout(async () => {
-            try {
-              await window.fbSignInWithRedirect(window.firebaseAuth, window.googleProvider);
-            } catch (redirErr) {
-              showAuthAlert(redirErr.message || "Gagal membuka login Google.");
-            }
-          }, 800);
-        } else if (err.code === 'auth/unauthorized-domain') {
+        console.error('Gagal Login Google:', err);
+        if (err.code === 'auth/unauthorized-domain') {
           showAuthAlert("Domain ini (" + window.location.hostname + ") belum terdaftar di Firebase Authorized Domains!");
         } else {
           showAuthAlert(err.message || "Gagal login dengan Google.");
